@@ -22,7 +22,6 @@ Run locally (Windows PowerShell)
 Open PowerShell and run:
 
 ```powershell
-cd C:\Users\david\Desktop\events
 node test.js
 ```
 
@@ -79,7 +78,6 @@ Ejecutar localmente (Windows PowerShell)
 Abre PowerShell y ejecuta:
 
 ```powershell
-cd C:\Users\david\Desktop\events
 node test.js
 ```
 
