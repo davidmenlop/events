@@ -1,8 +1,7 @@
 exports.main = async (event, callback) => {
-  const accessToken = "add access token here"; // Reemplazar con un token válido
+  const accessToken = "// Reemplazar con un token válido";
   const EVENTS_API = "https://api.hubapi.com/marketing/v3/marketing-events/";
-  const CUSTOM_OBJECT_API =
-    "https://api.hubapi.com/crm/v3/objects/(add custom object ID)/";
+  const CUSTOM_OBJECT_API = "https://api.hubapi.com/crm/v3/objects/deals";
 
   // 🔹 1. Obtener todos los eventos de Marketing
   const getMarketingEvents = async () => {
@@ -151,7 +150,7 @@ exports.main = async (event, callback) => {
     return data.total > 0;
   };
 
-  // Buscar por nombre para evitar errores de duplicado en la propiedad nombre_del_evento
+  // Buscar por nombre para evitar errores de duplicado en la propiedad dealname
   const recordExistsByName = async (name) => {
     if (!name) return false;
     const res = await fetch(`${CUSTOM_OBJECT_API}/search`, {
@@ -165,14 +164,14 @@ exports.main = async (event, callback) => {
           {
             filters: [
               {
-                propertyName: "nombre_del_evento",
+                propertyName: "dealname",
                 operator: "EQ",
                 value: name,
               },
             ],
           },
         ],
-        properties: ["nombre_del_evento"],
+        properties: ["dealname"],
       }),
     });
 
@@ -180,19 +179,119 @@ exports.main = async (event, callback) => {
     return data.total > 0;
   };
 
-  // 🔹 4. Crear un nuevo registro en el objeto personalizado
+  // 🔹 4. Extraer el valor del pipeline de customProperties
+  const getPipelineFromCustomProperties = (customProperties) => {
+    if (!Array.isArray(customProperties)) {
+      console.log("⚠️  customProperties no es un array o está vacío");
+      return "default"; // Pipeline por defecto
+    }
+
+    const pipelineProperty = customProperties.find(
+      (prop) => prop.name === "pipeline"
+    );
+    if (pipelineProperty && pipelineProperty.value) {
+      console.log(`📋 Pipeline encontrado: ${pipelineProperty.value}`);
+      return pipelineProperty.value;
+    }
+
+    console.log(
+      "⚠️  No se encontró la propiedad 'pipeline' en customProperties, usando 'default'"
+    );
+    return "default"; // Pipeline por defecto si no se encuentra
+  };
+
+  // 🔹 5. Mapear dealstage según pipelineValue
+  const getDealStageByPipeline = (pipelineValue) => {
+    const pipelineMapping = {
+      default: "appointmentscheduled",
+      732960029: "1067986567",
+      733263424: "1068046680",
+      733155504: "1067993111",
+      732990838: "1067990364",
+      733019304: "1068033893",
+      733257614: "1068039530",
+    };
+
+    const dealStage = pipelineMapping[pipelineValue];
+    if (dealStage) {
+      console.log(
+        `🎯 Deal stage asignado: ${dealStage} para pipeline: ${pipelineValue}`
+      );
+      return dealStage;
+    }
+
+    console.log(
+      `⚠️  Pipeline '${pipelineValue}' no encontrado en mapeo, usando deal stage por defecto`
+    );
+    return "appointmentscheduled"; // Deal stage por defecto
+  };
+
+  // 🔹 6. Mapear organizador a valores válidos de HubSpot
+  const mapOrganizerToValidOption = (organizer) => {
+    if (!organizer) {
+      console.log("⚠️  Organizador vacío, usando 'Icare' por defecto");
+      return "Icare";
+    }
+
+    const organizerStr = organizer.toLowerCase();
+
+    // Mapear basándose en palabras clave
+    if (
+      organizerStr.includes("icare") ||
+      organizerStr.includes("simpleevents")
+    ) {
+      console.log(`🏢 Organizador mapeado: '${organizer}' → 'Icare'`);
+      return "Icare";
+    }
+
+    if (organizerStr.includes("g12") || organizerStr.includes("cfo")) {
+      console.log(`🏢 Organizador mapeado: '${organizer}' → 'G12'`);
+      return "G12";
+    }
+
+    if (
+      organizerStr.includes("legal") ||
+      organizerStr.includes("ley") ||
+      organizerStr.includes("juridico")
+    ) {
+      console.log(`🏢 Organizador mapeado: '${organizer}' → 'Legal'`);
+      return "Legal";
+    }
+
+    // Si no coincide con ninguno, usar Icare por defecto
+    console.log(
+      `⚠️  Organizador '${organizer}' no reconocido, usando 'Icare' por defecto`
+    );
+    return "Icare";
+  };
+
+  // 🔹 7. Crear un nuevo registro en el objeto personalizado
   const createCustomRecord = async (eventData) => {
+    // Extraer el pipeline de customProperties
+    const pipelineValue = getPipelineFromCustomProperties(
+      eventData.customProperties
+    );
+
+    // Obtener el deal stage correspondiente al pipeline
+    const dealStage = getDealStageByPipeline(pipelineValue);
+
+    // Mapear organizador a valor válido de HubSpot
+    const validOrganizer = mapOrganizerToValidOption(
+      eventData.hs_event_organizer
+    );
+
     const body = {
       properties: {
-        nombre_del_evento: eventData.eventName || null,
-        fecha_de_inicio: eventData.startDateTime || null,
-        fecha_de_finalizacion: eventData.endDateTime || null,
-        organizador: eventData.eventOrganizer || null,
-        descripci_n: eventData.eventDescription || null,
-        url: eventData.eventUrl || null,
+        dealname: eventData.eventName || null,
+        fecha_hora_de_inicio: eventData.startDateTime || null,
+        fecha_hora_fin: eventData.endDateTime || null,
+        organizador_evento: validOrganizer, // Organizador mapeado a valor válido
+        description: eventData.eventDescription || null,
+        url_evento: eventData.eventUrl || null,
         evento_marketing_id: eventData.objectId,
-        hs_pipeline: "799750185", // Seguimiento de eventos
-        hs_pipeline_stage: "1173950884", // 1 | Evento
+        tipo_de_evento_de_marketing: eventData.eventType || null,
+        pipeline: pipelineValue, // Pipeline extraído de customProperties
+        dealstage: dealStage, // Deal stage según el pipeline
       },
     };
 
@@ -215,11 +314,11 @@ exports.main = async (event, callback) => {
 
     return {
       id: data.id,
-      nombre_del_evento: body.properties.nombre_del_evento,
+      dealname: body.properties.dealname,
     };
   };
 
-  // 🔹 5. Lógica principal
+  // 🔹 8. Lógica principal
   try {
     const allEvents = await getMarketingEvents();
     const todayEvents = filterEventsByToday(allEvents);
@@ -246,7 +345,7 @@ exports.main = async (event, callback) => {
 
         const created = await createCustomRecord(e);
         createdEvents.push(created);
-        console.log(`✅ Evento creado: ${created.nombre_del_evento}`);
+        console.log(`✅ Evento creado: ${created.dealname}`);
       } catch (eventErr) {
         failedEvents.push({
           name: e.eventName,
